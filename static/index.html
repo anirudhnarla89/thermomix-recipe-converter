@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Thermomix Recipe Converter</title>
+<meta name="theme-color" content="#1f7a4d">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  :root {
+    --bg: #f5f6f3; --card: #ffffff; --ink: #1d2420; --muted: #5f6b64; --line: #dde2dc;
+    --accent: #1f7a4d; --accent-ink: #ffffff; --accent-soft: #e3f1e9;
+    --warn-bg: #fff6dc; --warn-line: #ecd48a; --err-bg: #fde8e6; --err-line: #efb1aa;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121614; --card: #1b201d; --ink: #e8ece9; --muted: #9aa69f; --line: #2e3631;
+      --accent: #3fae75; --accent-ink: #08140d; --accent-soft: #1d3326;
+      --warn-bg: #2f2a17; --warn-line: #5c4f22; --err-bg: #3a1d1a; --err-line: #6e3029;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 80px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  .pill { font-size: .8rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 16px; }
+  label { display: block; font-weight: 600; font-size: .9rem; margin: 14px 0 6px; }
+  label:first-child { margin-top: 0; }
+  .hint { color: var(--muted); font-size: .85rem; font-weight: 400; }
+  input[type=text], input[type=url], input[type=number], input[type=password], textarea, select {
+    width: 100%; font: inherit; color: inherit; background: transparent;
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  textarea { resize: vertical; min-height: 90px; }
+  input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line);
+    background: transparent; color: inherit; padding: 9px 14px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; padding: 12px 18px; }
+  button:disabled { opacity: .55; cursor: default; }
+  button.small { padding: 5px 10px; font-size: .85rem; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row > * { flex: 1 1 120px; }
+  .actions { display: flex; gap: 10px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
+  .photos { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .thumb { position: relative; width: 84px; height: 84px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .thumb button { position: absolute; top: 3px; right: 3px; padding: 0 7px; background: rgba(0,0,0,.6); color: #fff; border: 0; border-radius: 999px; line-height: 1.6; }
+  .photo-buttons { display: flex; gap: 10px; flex-wrap: wrap; }
+  .notice { border-radius: 10px; padding: 10px 14px; margin: 12px 0; border: 1px solid; font-size: .93rem; }
+  .notice.warn { background: var(--warn-bg); border-color: var(--warn-line); }
+  .notice.err { background: var(--err-bg); border-color: var(--err-line); }
+  .notice.ok { background: var(--accent-soft); border-color: var(--accent); }
+  .notice ul { margin: 6px 0 0; padding-left: 20px; }
+  .step { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  .step-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .step-head strong { font-size: .95rem; }
+  .step-tools { display: flex; gap: 6px; }
+  .step textarea { min-height: 64px; }
+  .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 8px; align-items: end; }
+  .settings label { margin: 0 0 4px; font-size: .78rem; font-weight: 600; color: var(--muted); }
+  .settings .check { display: flex; align-items: center; gap: 6px; padding: 10px 0; font-weight: 400; color: var(--ink); font-size: .9rem; }
+  .preview { margin-top: 8px; font-size: .92rem; color: var(--muted); }
+  .preview mark { background: var(--accent-soft); color: var(--ink); border-radius: 6px; padding: 1px 5px; font-weight: 600; }
+  .spinner { width: 18px; height: 18px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; display: inline-block; vertical-align: middle; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hidden { display: none !important; }
+  .sep { text-align: center; color: var(--muted); font-size: .8rem; margin: 14px 0 0; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Thermomix Recipe Converter</h1>
+    <div class="row" style="flex:0 0 auto;align-items:center">
+      <span class="pill" id="status-pill">Loading…</span>
+      <button type="button" class="small hidden" id="settings-btn">Settings</button>
+    </div>
+  </header>
+
+  <div id="setup-warning" class="notice warn hidden"></div>
+
+  <section class="card" id="password-card" style="display:none">
+    <h2>Enter the app password</h2>
+    <form id="password-form">
+      <input type="password" id="password" autocomplete="current-password" placeholder="Password">
+      <div class="actions"><button class="primary" type="submit">Continue</button></div>
+      <div id="password-error" class="notice err hidden"></div>
+    </form>
+  </section>
+
+  <section class="card hidden" id="settings-card">
+    <h2>Settings</h2>
+    <p class="hint">Stored in Google Secret Manager for this app. Leave a password field blank to keep the saved one.</p>
+    <form id="settings-form" autocomplete="off">
+      <label for="set-key">Claude API key <span class="hint" id="set-key-state"></span></label>
+      <input type="password" id="set-key" placeholder="sk-ant-…" autocomplete="off">
+      <label for="set-email">Cookidoo email</label>
+      <input type="text" id="set-email" inputmode="email" autocomplete="off">
+      <label for="set-pass">Cookidoo password <span class="hint" id="set-pass-state"></span></label>
+      <input type="password" id="set-pass" autocomplete="new-password">
+      <div class="row">
+        <div><label for="set-country">Cookidoo country</label><input type="text" id="set-country" placeholder="gb"></div>
+        <div><label for="set-lang">Language</label><input type="text" id="set-lang" placeholder="en-GB"></div>
+        <div><label for="set-model">Thermomix</label>
+          <select id="set-model"><option>TM5</option><option>TM6</option><option>TM7</option></select></div>
+      </div>
+      <p class="hint">Country and language examples: gb / en-GB, us / en-US, au / en-AU, ca / en-CA. Most other countries: their code with “en”, e.g. nl / en.</p>
+      <div class="actions">
+        <button class="primary" type="submit" id="settings-save">Save settings</button>
+        <button type="button" id="settings-close">Close</button>
+      </div>
+      <div id="settings-error" class="notice err hidden"></div>
+      <div id="settings-ok" class="notice ok hidden">Saved.</div>
+    </form>
+  </section>
+
+  <section class="card" id="input-card">
+    <h2>1. Add a recipe</h2>
+    <form id="convert-form">
+      <label for="url">Link to a recipe</label>
+      <input type="url" id="url" name="url" placeholder="https://…" inputmode="url">
+
+      <div class="sep">and / or</div>
+      <label for="text">Recipe text</label>
+      <textarea id="text" name="text" placeholder="Paste the ingredients and method here"></textarea>
+
+      <div class="sep">and / or</div>
+      <label>Photos of the recipe <span class="hint">(cookbook pages, screenshots, a handwritten card)</span></label>
+      <div class="photo-buttons">
+        <button type="button" id="camera-btn">Take photo</button>
+        <button type="button" id="upload-btn">Choose photos</button>
+      </div>
+      <input type="file" id="camera-input" accept="image/*" capture="environment" class="hidden">
+      <input type="file" id="upload-input" accept="image/*" multiple class="hidden">
+      <div class="photos" id="photos"></div>
+
+      <label for="instructions">Requests <span class="hint">(optional, e.g. “make it for 6”, “vegetarian”, “less sugar”)</span></label>
+      <input type="text" id="instructions" name="instructions">
+
+      <div class="actions">
+        <button class="primary" type="submit" id="convert-btn">Convert to Thermomix</button>
+        <span id="convert-progress" class="hidden"><span class="spinner"></span> Reading and converting… this can take up to a minute.</span>
+      </div>
+      <div id="convert-error" class="notice err hidden"></div>
+    </form>
+  </section>
+
+  <section class="card hidden" id="result-card">
+    <h2>2. Check and edit</h2>
+    <div class="hint" id="source-summary"></div>
+    <div id="notes" class="notice warn hidden"></div>
+
+    <label for="r-name">Recipe name</label>
+    <input type="text" id="r-name">
+    <div class="row">
+      <div><label for="r-servings">Makes</label><input type="number" id="r-servings" min="1"></div>
+      <div><label for="r-unit">Unit</label><input type="text" id="r-unit" placeholder="portions"></div>
+      <div><label for="r-prep">Prep (min)</label><input type="number" id="r-prep" min="0"></div>
+      <div><label for="r-total">Total (min)</label><input type="number" id="r-total" min="0"></div>
+    </div>
+
+    <label for="r-ingredients">Ingredients <span class="hint">(one per line)</span></label>
+    <textarea id="r-ingredients" rows="8"></textarea>
+
+    <label>Steps <span class="hint">({settings} marks where the Thermomix settings appear in the text)</span></label>
+    <div id="steps"></div>
+    <button type="button" class="small" id="add-step">+ Add step</button>
+
+    <label for="r-hints">Hints <span class="hint">(one per line)</span></label>
+    <textarea id="r-hints" rows="3"></textarea>
+
+    <div class="actions">
+      <button class="primary" type="button" id="save-btn">Save to Cookidoo</button>
+      <span id="save-progress" class="hidden"><span class="spinner"></span> Saving…</span>
+    </div>
+    <div id="save-error" class="notice err hidden"></div>
+    <div id="save-ok" class="notice ok hidden"></div>
+  </section>
+</main>
+
+<template id="step-template">
+  <div class="step">
+    <div class="step-head">
+      <strong class="step-num"></strong>
+      <div class="step-tools">
+        <button type="button" class="small" data-act="up" title="Move up" aria-label="Move step up">↑</button>
+        <button type="button" class="small" data-act="down" title="Move down" aria-label="Move step down">↓</button>
+        <button type="button" class="small" data-act="delete" title="Delete" aria-label="Delete step">✕</button>
+      </div>
+    </div>
+    <textarea class="s-text" aria-label="Step text"></textarea>
+    <div class="settings">
+      <div><label>Settings</label>
+        <select class="s-mode">
+          <option value="none">None</option>
+          <option value="standard">Standard</option>
+          <option value="dough">Dough mode</option>
+          <option value="turbo">Turbo</option>
+        </select></div>
+      <div class="f-time"><label>Min</label><input type="number" class="s-min" min="0"></div>
+      <div class="f-time"><label>Sec</label><input type="number" class="s-sec" min="0" max="59"></div>
+      <div class="f-std"><label>Temperature</label><select class="s-temp"></select></div>
+      <div class="f-std"><label>Speed</label><select class="s-speed"></select></div>
+      <div class="f-std"><label class="check"><input type="checkbox" class="s-rev"> Reverse</label></div>
+    </div>
+    <div class="preview"></div>
+  </div>
+</template>
+
+<script>
+const TEMPS = ["37","40","45","50","55","60","65","70","75","80","85","90","95","98","100","105","110","115","120","varoma"];
+const SPEEDS = ["soft","0.5","1","1.5","2","2.5","3","3.5","4","4.5","5","5.5","6","6.5","7","7.5","8","8.5","9","9.5","10"];
+const MARKER = "{settings}";
+const $ = (id) => document.getElementById(id);
+let photos = [];       // {blob, url}
+let password = localStorage.getItem("appPassword") || "";
+
+// ---------- helpers ----------
+function show(el, on = true) { el.classList.toggle("hidden", !on); }
+function setError(el, msg) { el.textContent = msg || ""; show(el, !!msg); }
+function headers() { return password ? { "X-App-Password": password } : {}; }
+async function api(path, options = {}) {
+  const res = await fetch(path, { ...options, headers: { ...headers(), ...(options.headers || {}) } });
+  let body = null;
+  try { body = await res.json(); } catch { /* not JSON */ }
+  if (res.status === 401) { askPassword(); throw new Error("Enter the app password first."); }
+  if (!res.ok) {
+    const detail = body && body.detail;
+    throw new Error(typeof detail === "string" ? detail : `Something went wrong (error ${res.status}).`);
+  }
+  return body;
+}
+
+// ---------- settings text (mirrors app/thermomix.py) ----------
+function formatTime(s) {
+  s = Math.max(0, Math.round(s || 0));
+  if (s < 60) return `${s} sec`;
+  const m = Math.floor(s / 60), r = s % 60;
+  return r ? `${m} min ${r} sec` : `${m} min`;
+}
+function phrase(st) {
+  if (!st) return "";
+  if (st.mode === "dough") return st.time_seconds ? `${formatTime(st.time_seconds)}/dough mode` : "dough mode";
+  if (st.mode === "turbo") return st.time_seconds ? `Turbo/${formatTime(st.time_seconds)}` : "Turbo";
+  const p = [];
+  if (st.time_seconds) p.push(formatTime(st.time_seconds));
+  if (st.temperature) p.push(st.temperature === "varoma" ? "Varoma" : `${st.temperature}°C`);
+  if (st.reverse) p.push("reverse");
+  if (st.speed) p.push(`speed ${st.speed}`);
+  return p.join("/");
+}
+function escapeHtml(s) { return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function previewHtml(text, st) {
+  const ph = phrase(st);
+  const t = text.trim();
+  if (!ph) return escapeHtml(t.split(MARKER).join(""));
+  const mark = `<mark>${escapeHtml(ph)}</mark>`;
+  if (t.includes(MARKER)) { const [first, ...rest] = t.split(MARKER); return escapeHtml(first) + mark + escapeHtml(rest.join("")); }
+  return `${escapeHtml(t.replace(/[ .]+$/, ""))} ${mark}.`;
+}
+
+// ---------- steps editor ----------
+function fillSelect(sel, values, labelFn, blank) {
+  sel.innerHTML = (blank ? `<option value="">${blank}</option>` : "") +
+    values.map((v) => `<option value="${v}">${labelFn(v)}</option>`).join("");
+}
+function addStep(step = { text: "", settings: null }, focus = false) {
+  const node = $("step-template").content.firstElementChild.cloneNode(true);
+  fillSelect(node.querySelector(".s-temp"), TEMPS, (v) => v === "varoma" ? "Varoma" : `${v}°C`, "No heat");
+  fillSelect(node.querySelector(".s-speed"), SPEEDS, (v) => v === "soft" ? "Soft" : v, "—");
+  node.querySelector(".s-text").value = step.text || "";
+  const st = step.settings;
+  node.querySelector(".s-mode").value = st ? st.mode : "none";
+  if (st) {
+    const t = st.time_seconds || 0;
+    node.querySelector(".s-min").value = t ? Math.floor(t / 60) : "";
+    node.querySelector(".s-sec").value = t ? t % 60 : "";
+    node.querySelector(".s-temp").value = st.temperature || "";
+    node.querySelector(".s-speed").value = st.speed || "";
+    node.querySelector(".s-rev").checked = !!st.reverse;
+  }
+  node.addEventListener("input", () => refreshStep(node));
+  node.addEventListener("change", () => refreshStep(node));
+  node.querySelector(".s-mode").addEventListener("change", (e) => {
+    const ta = node.querySelector(".s-text");
+    if (e.target.value !== "none" && !ta.value.includes(MARKER)) ta.value = `${ta.value.replace(/[ .]+$/, "")} ${MARKER}.`;
+    refreshStep(node);
+  });
+  node.querySelector(".step-tools").addEventListener("click", (e) => {
+    const act = e.target.dataset.act;
+    if (act === "delete") node.remove();
+    if (act === "up" && node.previousElementSibling) node.parentNode.insertBefore(node, node.previousElementSibling);
+    if (act === "down" && node.nextElementSibling) node.parentNode.insertBefore(node.nextElementSibling, node);
+    numberSteps();
+  });
+  $("steps").appendChild(node);
+  refreshStep(node);
+  numberSteps();
+  if (focus) node.querySelector(".s-text").focus();
+}
+function readStep(node) {
+  const mode = node.querySelector(".s-mode").value;
+  const text = node.querySelector(".s-text").value;
+  if (mode === "none") return { text, settings: null };
+  const secs = (parseInt(node.querySelector(".s-min").value) || 0) * 60 + (parseInt(node.querySelector(".s-sec").value) || 0);
+  const std = mode === "standard";
+  return { text, settings: {
+    mode,
+    time_seconds: secs || null,
+    temperature: std ? (node.querySelector(".s-temp").value || null) : null,
+    speed: std ? (node.querySelector(".s-speed").value || null) : null,
+    reverse: std ? node.querySelector(".s-rev").checked : false,
+  } };
+}
+function refreshStep(node) {
+  const mode = node.querySelector(".s-mode").value;
+  node.querySelectorAll(".f-time").forEach((el) => show(el, mode !== "none"));
+  node.querySelectorAll(".f-std").forEach((el) => show(el, mode === "standard"));
+  const step = readStep(node);
+  let html = previewHtml(step.text, step.settings);
+  if (step.settings && step.settings.mode === "standard" && !step.settings.speed) {
+    html += ' <span class="hint">(add a speed so Cookidoo shows these as machine settings)</span>';
+  }
+  node.querySelector(".preview").innerHTML = html;
+}
+function numberSteps() { [...$("steps").children].forEach((n, i) => n.querySelector(".step-num").textContent = `Step ${i + 1}`); }
+const lines = (s) => s.split("\n").map((l) => l.trim()).filter(Boolean);
+
+function showRecipe(data) {
+  const r = data.recipe;
+  $("source-summary").textContent = data.source_summary || "";
+  $("r-name").value = r.name;
+  $("r-servings").value = r.servings;
+  $("r-unit").value = r.yield_unit;
+  $("r-prep").value = r.prep_time_minutes;
+  $("r-total").value = r.total_time_minutes;
+  $("r-ingredients").value = r.ingredients.join("\n");
+  $("r-hints").value = (r.hints || []).join("\n");
+  $("steps").innerHTML = "";
+  r.steps.forEach((s) => addStep(s));
+  const notes = r.conversion_notes || [];
+  $("notes").innerHTML = notes.length ? "<strong>Conversion notes</strong><ul>" + notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("") + "</ul>" : "";
+  show($("notes"), notes.length > 0);
+  setError($("save-error"), ""); show($("save-ok"), false);
+  show($("result-card"));
+  $("result-card").scrollIntoView({ behavior: "smooth" });
+}
+function collectRecipe() {
+  return {
+    name: $("r-name").value.trim(),
+    servings: parseInt($("r-servings").value) || 1,
+    yield_unit: $("r-unit").value.trim() || "portions",
+    prep_time_minutes: parseInt($("r-prep").value) || 0,
+    total_time_minutes: parseInt($("r-total").value) || 0,
+    ingredients: lines($("r-ingredients").value),
+    steps: [...$("steps").children].map(readStep).filter((s) => s.text.trim()),
+    hints: lines($("r-hints").value),
+    conversion_notes: [],
+  };
+}
+
+// ---------- photos ----------
+async function shrink(file) {
+  // Resize large phone photos so uploads are quick and within Claude's limits.
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale); canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    return await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.85));
+  } catch { return file; }
+}
+async function addPhotos(files) {
+  for (const f of files) {
+    if (!f.type.startsWith("image/")) continue;
+    const blob = await shrink(f);
+    photos.push({ blob, url: URL.createObjectURL(blob) });
+  }
+  renderPhotos();
+}
+function renderPhotos() {
+  $("photos").innerHTML = "";
+  photos.forEach((p, i) => {
+    const d = document.createElement("div");
+    d.className = "thumb";
+    d.innerHTML = `<img alt="Recipe photo ${i + 1}" src="${p.url}"><button type="button" aria-label="Remove photo">✕</button>`;
+    d.querySelector("button").onclick = () => { URL.revokeObjectURL(p.url); photos.splice(i, 1); renderPhotos(); };
+    $("photos").appendChild(d);
+  });
+}
+$("camera-btn").onclick = () => $("camera-input").click();
+$("upload-btn").onclick = () => $("upload-input").click();
+$("camera-input").onchange = (e) => { addPhotos(e.target.files); e.target.value = ""; };
+$("upload-input").onchange = (e) => { addPhotos(e.target.files); e.target.value = ""; };
+document.addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+  if (files.length) { e.preventDefault(); addPhotos(files); }
+});
+
+// ---------- actions ----------
+$("convert-form").onsubmit = async (e) => {
+  e.preventDefault();
+  setError($("convert-error"), "");
+  const fd = new FormData();
+  fd.append("url", $("url").value);
+  fd.append("text", $("text").value);
+  fd.append("instructions", $("instructions").value);
+  photos.forEach((p, i) => fd.append("images", p.blob, `photo-${i + 1}.jpg`));
+  if (!$("url").value.trim() && !$("text").value.trim() && !photos.length) {
+    return setError($("convert-error"), "Paste a recipe, a link or add a photo first.");
+  }
+  $("convert-btn").disabled = true; show($("convert-progress"));
+  try { showRecipe(await api("/api/convert", { method: "POST", body: fd })); }
+  catch (err) { setError($("convert-error"), err.message); }
+  finally { $("convert-btn").disabled = false; show($("convert-progress"), false); }
+};
+$("add-step").onclick = () => addStep({ text: "", settings: null }, true);
+$("save-btn").onclick = async () => {
+  setError($("save-error"), ""); show($("save-ok"), false);
+  const recipe = collectRecipe();
+  if (!recipe.name || !recipe.ingredients.length || !recipe.steps.length) {
+    return setError($("save-error"), "The recipe needs a name, ingredients and at least one step.");
+  }
+  $("save-btn").disabled = true; show($("save-progress"));
+  try {
+    const saved = await api("/api/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(recipe) });
+    $("save-ok").innerHTML = `Saved “${escapeHtml(saved.name)}” to your Created Recipes. ` +
+      (saved.url ? `<a href="${escapeHtml(saved.url)}" target="_blank" rel="noopener">Open in Cookidoo</a>. ` : "") +
+      "It will appear on your Thermomix after the next sync.";
+    show($("save-ok"));
+  } catch (err) { setError($("save-error"), err.message); }
+  finally { $("save-btn").disabled = false; show($("save-progress"), false); }
+};
+
+// ---------- settings ----------
+let settingsEditable = false;
+async function openSettings() {
+  setError($("settings-error"), ""); show($("settings-ok"), false);
+  show($("settings-card"));
+  try {
+    const v = await api("/api/settings");
+    $("set-email").value = v.cookidoo_email || "";
+    $("set-country").value = v.cookidoo_country || "";
+    $("set-lang").value = v.cookidoo_language || "";
+    $("set-model").value = v.thermomix_model || "TM6";
+    $("set-key").value = ""; $("set-pass").value = "";
+    $("set-key-state").textContent = v.anthropic_api_key_set ? "(saved)" : "(not set)";
+    $("set-pass-state").textContent = v.cookidoo_password_set ? "(saved)" : "(not set)";
+  } catch (err) { setError($("settings-error"), err.message); }
+  $("settings-card").scrollIntoView({ behavior: "smooth" });
+}
+$("settings-btn").onclick = openSettings;
+$("settings-close").onclick = () => show($("settings-card"), false);
+$("settings-form").onsubmit = async (e) => {
+  e.preventDefault();
+  setError($("settings-error"), ""); show($("settings-ok"), false);
+  $("settings-save").disabled = true;
+  try {
+    await api("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      anthropic_api_key: $("set-key").value.trim(),
+      cookidoo_email: $("set-email").value.trim(),
+      cookidoo_password: $("set-pass").value,
+      cookidoo_country: $("set-country").value.trim(),
+      cookidoo_language: $("set-lang").value.trim(),
+      thermomix_model: $("set-model").value,
+    }) });
+    show($("settings-ok"));
+    await openSettings(); show($("settings-ok"));
+    await loadStatus();
+  } catch (err) { setError($("settings-error"), err.message); }
+  finally { $("settings-save").disabled = false; }
+};
+
+// ---------- password ----------
+function askPassword() { $("password-card").style.display = ""; $("password").focus(); }
+$("password-form").onsubmit = async (e) => {
+  e.preventDefault();
+  password = $("password").value;
+  try {
+    const res = await fetch("/api/check-password", { method: "POST", headers: headers() });
+    if (!res.ok) throw new Error();
+    localStorage.setItem("appPassword", password);
+    $("password-card").style.display = "none"; setError($("password-error"), "");
+    await loadStatus();
+  } catch { setError($("password-error"), "That password is not right."); }
+};
+
+// ---------- start ----------
+async function loadStatus() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    settingsEditable = s.settings_editable;
+    show($("settings-btn"), settingsEditable);
+    $("status-pill").textContent = `${s.thermomix_model} · Cookidoo ${s.cookidoo_country.toUpperCase()}`;
+    const missing = [];
+    if (!s.claude_configured) missing.push(settingsEditable ? "a Claude API key" : "a Claude API key (ANTHROPIC_API_KEY)");
+    if (!s.cookidoo_configured) missing.push(settingsEditable ? "your Cookidoo login" : "your Cookidoo login (COOKIDOO_EMAIL, COOKIDOO_PASSWORD)");
+    $("setup-warning").textContent = !missing.length ? "" : settingsEditable
+      ? `Setup needed: add ${missing.join(" and ")} under Settings.`
+      : `Setup needed: add ${missing.join(" and ")} to the .env file, then restart the app.`;
+    show($("setup-warning"), missing.length > 0);
+    return s;
+  } catch { $("status-pill").textContent = "Server not reachable"; return null; }
+}
+(async () => {
+  // Prefill from the share sheet (installed app on Android) or ?url=&text= links.
+  const q = new URLSearchParams(location.search);
+  const shared = [q.get("url"), q.get("text"), q.get("title")].filter(Boolean).join("\n");
+  const link = (shared.match(/https?:\/\/\S+/) || [])[0];
+  if (link) $("url").value = link;
+  else if (shared) $("text").value = shared;
+
+  const s = await loadStatus();
+  if (s && s.password_required && !password) askPassword();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+})();
+</script>
+</body>
+</html>

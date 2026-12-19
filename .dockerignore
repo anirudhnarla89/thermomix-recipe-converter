@@ -1,0 +1,8 @@
+.venv/
+.env
+.cookidoo_token.json
+__pycache__/
+.pytest_cache/
+tests/
+*.zip
+.git/
