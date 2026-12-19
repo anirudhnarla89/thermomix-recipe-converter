@@ -211,7 +211,7 @@ async def save(recipe: Recipe) -> dict:
 
 
 @app.post("/api/diagnose-cookidoo", dependencies=[Depends(check_password)])
-async def diagnose_cookidoo(mode: str = "") -> dict:
+async def diagnose_cookidoo(mode: str = "", page: str = "") -> dict:
     """Troubleshooting: find which part of a recipe Cookidoo refuses."""
     from . import diagnose
 
@@ -227,6 +227,8 @@ async def diagnose_cookidoo(mode: str = "") -> dict:
             return await diagnose.run_web_editor_probe(cur)
         if mode == "web":
             return await diagnose.run_web_probe(cur)
+        if mode == "import" and page.startswith("https://"):
+            return await diagnose.run_import_probe(cur, page)
         if mode == "import":
             token = secrets.token_urlsafe(24)
             PUBLISHED[token] = diagnose.SAMPLE
