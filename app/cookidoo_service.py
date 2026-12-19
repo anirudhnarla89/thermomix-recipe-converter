@@ -70,12 +70,23 @@ class SaveError(Exception):
     """Saving failed. The message is shown to the user."""
 
 
+class ContentRefused(Exception):
+    """Cookidoo created the recipe but refused every version of its contents."""
+
+    def __init__(self, stub_id: str, cause: Exception) -> None:
+        super().__init__(str(cause))
+        self.stub_id = stub_id
+        self.cause = cause
+
+
 @dataclass
 class SavedRecipe:
     id: str
     name: str
     url: str
     warning: str = ""
+    # True when only the name was saved and the cook pastes the rest in Cookidoo.
+    needs_manual_entry: bool = False
 
 
 def to_instruction(step: Step) -> str | CookidooInstruction:
@@ -181,11 +192,8 @@ async def _create_with_fallbacks(cookidoo: Cookidoo, attempts) -> tuple[object, 
             raise
         except CookidooException as e:
             last = e
-    try:
-        await cookidoo.remove_custom_recipe(stub)  # don't leave an empty recipe behind
-    except CookidooException:
-        _LOGGER.warning("Could not remove the empty recipe %s", stub)
-    raise last
+    # The recipe exists with its name; keep it so the cook can paste the rest in Cookidoo.
+    raise ContentRefused(stub, last)
 
 
 async def _localization(settings: Settings):
@@ -238,6 +246,19 @@ async def save_recipe(recipe: Recipe, settings: Settings) -> SavedRecipe:
                 await cookidoo.login()
                 created, warning = await _create_with_fallbacks(cookidoo, attempts)
             _save_token(cookidoo, settings.token_file)
+        except ContentRefused as e:
+            _LOGGER.warning("Cookidoo refused the recipe contents (%s); kept recipe %s with its name only",
+                            _RecipeErrorCapture.last_error or e.cause, e.stub_id)
+            language = cfg.localization.language
+            return SavedRecipe(
+                id=e.stub_id,
+                name=recipe.name.strip(),
+                url=f"{cookidoo.api_endpoint}/created-recipes/{language}/{e.stub_id}",
+                warning="Cookidoo is currently refusing recipe contents sent by this app, so only the "
+                "name was saved. Copy the ingredients and steps below and paste them into the "
+                "recipe in Cookidoo.",
+                needs_manual_entry=True,
+            )
         except CookidooAuthException as e:
             raise SaveError("Cookidoo rejected the login. Check COOKIDOO_EMAIL and COOKIDOO_PASSWORD.") from e
         except ValueError as e:

@@ -433,10 +433,25 @@ $("save-btn").onclick = async () => {
   $("save-btn").disabled = true; show($("save-progress"));
   try {
     const saved = await api("/api/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(recipe) });
-    $("save-ok").innerHTML = `Saved “${escapeHtml(saved.name)}” to your Created Recipes. ` +
-      (saved.url ? `<a href="${escapeHtml(saved.url)}" target="_blank" rel="noopener">Open in Cookidoo</a>. ` : "") +
-      "It will appear on your Thermomix after the next sync." +
-      (saved.warning ? ` Note: ${escapeHtml(saved.warning)}` : "");
+    const link = saved.url && saved.url.startsWith("https://")
+      ? `<a href="${escapeHtml(saved.url)}" target="_blank" rel="noopener">Open in Cookidoo</a>` : "";
+    if (saved.needs_manual_entry) {
+      $("save-ok").innerHTML = `<strong>“${escapeHtml(saved.name)}” was created in your Created Recipes, without its contents.</strong> ` +
+        `${escapeHtml(saved.warning)}<div class="actions">${link}` +
+        `<button type="button" class="small" id="copy-ingredients">Copy ingredients</button>` +
+        `<button type="button" class="small" id="copy-steps">Copy steps</button></div>`;
+      const copy = async (btn, text) => {
+        try { await navigator.clipboard.writeText(text); btn.textContent = "Copied ✓"; }
+        catch { btn.textContent = "Copy failed"; }
+      };
+      $("copy-ingredients").onclick = (e) => copy(e.target, recipe.ingredients.join("\n"));
+      $("copy-steps").onclick = (e) => copy(e.target,
+        [...$("steps").children].map((n) => n.querySelector(".preview").innerText.replace(/\s*\(add a speed.*\)$/, "")).join("\n"));
+    } else {
+      $("save-ok").innerHTML = `Saved “${escapeHtml(saved.name)}” to your Created Recipes. ` +
+        (link ? `${link}. ` : "") + "It will appear on your Thermomix after the next sync." +
+        (saved.warning ? ` Note: ${escapeHtml(saved.warning)}` : "");
+    }
     show($("save-ok"));
   } catch (err) { setError($("save-error"), err.message); }
   finally { $("save-btn").disabled = false; show($("save-progress"), false); }

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import base64
 import logging
+import os
 import secrets
 from typing import Annotated
 
 import anthropic
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import BASE_DIR, EDITABLE, SECRET_FIELDS, Settings, load_settings
@@ -74,6 +75,21 @@ async def manifest() -> FileResponse:
 @app.get("/sw.js", include_in_schema=False)
 async def service_worker() -> FileResponse:
     return FileResponse(STATIC / "sw.js", media_type="text/javascript")
+
+
+# Recipes published for Cookidoo to import, by unguessable token (kept in memory only).
+PUBLISHED: dict[str, Recipe] = {}
+PUBLIC_URL = os.getenv("PUBLIC_URL", "").rstrip("/")
+
+
+@app.get("/r/{token}", include_in_schema=False)
+async def published_recipe(token: str) -> HTMLResponse:
+    from .publish import recipe_page
+
+    recipe = PUBLISHED.get(token)
+    if recipe is None:
+        raise HTTPException(404, "Not found")
+    return HTMLResponse(recipe_page(recipe))
 
 
 @app.get("/api/status")
@@ -190,4 +206,28 @@ async def save(recipe: Recipe) -> dict:
         saved = await save_recipe(recipe, await current_settings())
     except SaveError as e:
         raise HTTPException(502, str(e)) from e
-    return {"id": saved.id, "name": saved.name, "url": saved.url, "warning": saved.warning}
+    return {"id": saved.id, "name": saved.name, "url": saved.url, "warning": saved.warning,
+            "needs_manual_entry": saved.needs_manual_entry}
+
+
+@app.post("/api/diagnose-cookidoo", dependencies=[Depends(check_password)])
+async def diagnose_cookidoo(mode: str = "") -> dict:
+    """Troubleshooting: find which part of a recipe Cookidoo refuses."""
+    from . import diagnose
+
+    cur = await current_settings()
+    if not cur.cookidoo_configured:
+        raise HTTPException(400, "Add your Cookidoo login first (Settings).")
+    try:
+        if mode == "import":
+            token = secrets.token_urlsafe(24)
+            PUBLISHED[token] = diagnose.SAMPLE
+            try:
+                return await diagnose.run_import_probe(cur, f"{PUBLIC_URL}/r/{token}")
+            finally:
+                PUBLISHED.pop(token, None)
+        runner = {"account": diagnose.run_account, "probe": diagnose.run_probe}.get(mode, diagnose.run)
+        return await runner(cur)
+    except Exception as e:  # noqa: BLE001 - report what happened
+        logging.getLogger(__name__).exception("Cookidoo diagnostics failed")
+        raise HTTPException(502, f"Diagnostics failed: {e.__class__.__name__}: {e}") from e

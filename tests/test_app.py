@@ -258,11 +258,12 @@ async def test_save_falls_back_and_reuses_stub():
 
 
 @pytest.mark.anyio
-async def test_save_gives_up_removes_stub_and_reports_reason():
+async def test_save_gives_up_keeps_named_recipe_for_manual_entry():
     fake = FakeCookidoo(refuse=9)
-    with pytest.raises(CookidooRequestException):
+    with pytest.raises(cs.ContentRefused) as info:
         await cs._create_with_fallbacks(fake, cs.save_attempts(odd_unit_recipe(), "TM6"))
-    assert fake.calls[-1] == ("remove", "STUB")
+    assert info.value.stub_id == "STUB"
+    assert all(c[0] != "remove" for c in fake.calls)  # the named recipe is kept
     assert cs._RecipeErrorCapture.last_error == '400: {"error":"bad unit"}'
 
 
