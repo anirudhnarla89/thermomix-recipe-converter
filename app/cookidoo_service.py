@@ -254,9 +254,10 @@ async def save_recipe(recipe: Recipe, settings: Settings) -> SavedRecipe:
                 id=e.stub_id,
                 name=recipe.name.strip(),
                 url=f"{cookidoo.api_endpoint}/created-recipes/{language}/{e.stub_id}",
-                warning="Cookidoo is currently refusing recipe contents sent by this app, so only the "
-                "name was saved. Copy the ingredients and steps below and paste them into the "
-                "recipe in Cookidoo.",
+                warning="Cookidoo is refusing changes to created recipes right now (its own website "
+                "editor fails the same way), so only the recipe's name was saved. Your converted recipe "
+                "is below: copy it, and add it in Cookidoo once their editor works again. Saving here "
+                "tries the full recipe first every time, so it will work again on its own.",
                 needs_manual_entry=True,
             )
         except CookidooAuthException as e:

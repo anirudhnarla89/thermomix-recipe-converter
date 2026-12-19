@@ -219,6 +219,14 @@ async def diagnose_cookidoo(mode: str = "") -> dict:
     if not cur.cookidoo_configured:
         raise HTTPException(400, "Add your Cookidoo login first (Settings).")
     try:
+        if mode == "mine":
+            return await diagnose.run_mine_probe(cur)
+        if mode == "webxhr":
+            return await diagnose.run_web_xhr_probe(cur)
+        if mode == "webjs":
+            return await diagnose.run_web_editor_probe(cur)
+        if mode == "web":
+            return await diagnose.run_web_probe(cur)
         if mode == "import":
             token = secrets.token_urlsafe(24)
             PUBLISHED[token] = diagnose.SAMPLE

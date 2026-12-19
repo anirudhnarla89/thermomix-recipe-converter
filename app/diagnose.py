@@ -366,3 +366,215 @@ async def run_import_probe(settings: Settings, page_url: str) -> dict:
                 pass
         out["removed_test_recipes"] = {"created": len(stubs), "removed": removed}
     return out
+
+
+async def run_web_probe(settings: Settings) -> dict:
+    """Sixth round: does a recipe save when signed in the way the website signs in?"""
+    from .web_session import OK, CookidooWeb, new_session
+
+    loc = await _localization(settings)
+    out: dict = {}
+    async with new_session() as session:
+        web = CookidooWeb(session, loc.url, loc.language)
+        try:
+            await web.login(settings.cookidoo_email, settings.cookidoo_password)
+            out["website sign-in"] = {"ok": True}
+        except Exception as e:  # noqa: BLE001 - troubleshooting
+            out["website sign-in"] = {"ok": False, "error": f"{e.__class__.__name__}: {e}"}
+            return out
+        status, body = await web.request("post", web.recipes_path(), {"recipeName": "Probe (safe to delete)"})
+        out["create"] = {"ok": status in OK, "status": status}
+        if status not in OK or not isinstance(body, dict):
+            out["create"]["body"] = str(body)[:300]
+            return out
+        rid = body["recipeId"]
+        try:
+            status, body = await web.request("patch", web.recipes_path(rid), _full(settings.thermomix_model))
+            out["fill in full recipe"] = {"ok": status in OK, "status": status}
+            if status not in OK:
+                out["fill in full recipe"]["body"] = str(body)[:300]
+                status, body = await web.request("patch", web.recipes_path(rid), MINIMAL)
+                out["fill in minimal recipe"] = {"ok": status in OK, "status": status, "body": str(body)[:300]}
+            status, body = await web.request("get", web.recipes_path(rid))
+            if isinstance(body, dict):
+                content = body.get("recipeContent", {})
+                out["saved"] = {"name": content.get("name"),
+                                "ingredients": len(content.get("recipeIngredient") or []),
+                                "steps": len(content.get("recipeInstructions") or []),
+                                "settings": sum(1 for s in content.get("recipeInstructions") or []
+                                                if isinstance(s, dict) and s.get("annotations"))}
+        finally:
+            status, _ = await web.request("delete", web.recipes_path(rid))
+            out["test recipe removed"] = status in OK
+    return out
+
+
+async def run_web_editor_probe(settings: Settings) -> dict:
+    """Seventh round: read how Cookidoo's own website editor sends a recipe."""
+    import re as _re
+    from urllib.parse import urljoin
+
+    from .web_session import BROWSER_HEADERS, OK, CookidooWeb, new_session
+
+    loc = await _localization(settings)
+    out: dict = {"pages": {}, "snippets": []}
+    async with new_session() as session:
+        web = CookidooWeb(session, loc.url, loc.language)
+        await web.login(settings.cookidoo_email, settings.cookidoo_password)
+        status, body = await web.request("post", web.recipes_path(), {"recipeName": "Probe (safe to delete)"})
+        if status not in OK or not isinstance(body, dict):
+            return {"create": status, "body": str(body)[:300]}
+        rid = body["recipeId"]
+        try:
+            status, got = await web.request("get", web.recipes_path(rid))
+            out["stored shape"] = {k: (type(v).__name__ if not isinstance(v, dict) else sorted(v))
+                                   for k, v in (got or {}).items()} if isinstance(got, dict) else str(got)[:300]
+            if isinstance(got, dict):
+                content = got.get("recipeContent") or {}
+                for label, payload in (("same content back", content),
+                                       ("same content wrapped", {"recipeContent": content})):
+                    s, b = await web.request("patch", web.recipes_path(rid), payload)
+                    out[label] = {"status": s, "body": str(b)[:300]}
+
+            scripts: list[str] = []
+            for path in (f"/created-recipes/{loc.language}/{rid}/edit",
+                         f"/created-recipes/{loc.language}/{rid}/edit/ingredients-and-preparation-steps?active=steps"):
+                async with session.get(web.base + path, headers={**BROWSER_HEADERS, "Accept": "text/html"}) as r:
+                    html = await r.text()
+                    out["pages"][path.replace(rid, "{id}")] = {"status": r.status, "ended at": str(r.url).replace(rid, "{id}")}
+                    if path.endswith("/edit"):
+                        out["edit page tags"] = sorted(set(_re.findall(r"<([a-z]+-[a-z-]+)", html)))[:60]
+                        out["edit page actions"] = sorted(set(
+                            _re.sub(r"[0-9A-Z]{26}", "{id}", f"<{t}> {a}={v}")
+                            for t, a, v in _re.findall(r'<([a-z][a-z-]*)[^>]*?\s([a-z-]+)="([^"]*created-recipes[^"]*)"', html)))[:60]
+                        out["edit page forms"] = [_re.sub(r"[0-9A-Z]{26}", "{id}", f)[:400]
+                                                  for f in _re.findall(r"<(?:form|core-form|core-handle-form)[^>]*>", html)][:20]
+                        out["edit page links"] = sorted(set(u for u in _re.findall(r'(?:src|href)="([^"]+)"', html) if ".js" in u or "editor" in u))[:40]
+                    for src in _re.findall(r'<script[^>]+src="([^"]+)"', html):
+                        full = urljoin(str(r.url), src)
+                        if full not in scripts:
+                            scripts.append(full)
+                    for m in _re.finditer(r'(?:import\(|from\s*)"([^"]+\.m?js)"', html):
+                        full = urljoin(str(r.url), m.group(1))
+                        if full not in scripts:
+                            scripts.append(full)
+            out["scripts found"] = len(scripts)
+            pattern = _re.compile(r'(?:\.patch\(|recipeIngredient|instructions:|csrf|xsrf|X-Requested-With|withCredentials|setRequestHeader)', _re.I)
+            seen = set()
+            queue = list(scripts)
+            fetched = 0
+            while queue and fetched < 60 and len(out["snippets"]) < 40:
+                url = queue.pop(0)
+                fetched += 1
+                try:
+                    async with session.get(url, headers=BROWSER_HEADERS) as r:
+                        js = (await r.content.read(6_000_000)).decode("utf-8", "replace")
+                except Exception:  # noqa: BLE001
+                    continue
+                for m in _re.finditer(r'["\'`](\.{0,2}/?[\w./-]+\.m?js)["\'`]', js):
+                    full = urljoin(url, m.group(1))
+                    if full not in scripts and full.startswith("http") and len(scripts) < 200:
+                        scripts.append(full)
+                        queue.append(full)
+                out.setdefault("script list", []).append(url.split("?")[0][-90:])
+                if "pl-customer-recipes" not in url and "pl-core" not in url and "pl-recipe" not in url:
+                    continue
+                for m in pattern.finditer(js):
+                    start = max(0, m.start() - 350)
+                    snippet = js[start:m.end() + 600]
+                    key = snippet[300:420]
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    out["snippets"].append({"file": url.rsplit("/", 1)[-1][:80], "text": snippet})
+                    if len(out["snippets"]) >= 40:
+                        break
+            out["scripts read"] = fetched
+        finally:
+            status, _ = await web.request("delete", web.recipes_path(rid))
+            out["test recipe removed"] = status in OK
+    return out
+
+
+async def run_web_xhr_probe(settings: Settings) -> dict:
+    """Eighth round: send edits the way the website's editor does (XHR header, partial bodies)."""
+    from .web_session import OK, CookidooWeb, new_session
+
+    loc = await _localization(settings)
+    full = _full(settings.thermomix_model)
+    plain_steps = [{"type": "STEP", "text": s["text"]} for s in full["instructions"]]
+    tries = [
+        ("tools only", {"tools": [settings.thermomix_model]}),
+        ("times + yield", {"totalTime": 3600, "prepTime": 900, "yield": {"value": 4, "unitText": "portion"}}),
+        ("name only", {"name": "Probe renamed"}),
+        ("ingredients only", {"ingredients": full["ingredients"]}),
+        ("plain steps only", {"instructions": plain_steps}),
+        ("steps with settings", {"instructions": full["instructions"]}),
+        ("hints only", {"hints": full["hints"]}),
+        ("full recipe", full),
+    ]
+    out: dict = {}
+    async with new_session() as session:
+        web = CookidooWeb(session, loc.url, loc.language)
+        await web.login(settings.cookidoo_email, settings.cookidoo_password)
+        status, body = await web.request("post", web.recipes_path(), {"recipeName": "Probe (safe to delete)"})
+        if status not in OK or not isinstance(body, dict):
+            return {"create": status, "body": str(body)[:300]}
+        rid = body["recipeId"]
+        try:
+            for label, payload in tries:
+                s, b = await web.request("patch", web.recipes_path(rid), payload)
+                out[label] = {"ok": s in OK, "status": s} if s in OK else {"ok": False, "status": s, "body": str(b)[:250]}
+            s, got = await web.request("get", web.recipes_path(rid))
+            if isinstance(got, dict):
+                c = got.get("recipeContent", {})
+                out["saved"] = {"name": c.get("name"), "ingredients": len(c.get("recipeIngredient") or []),
+                                "steps": len(c.get("recipeInstructions") or []),
+                                "steps with settings": sum(1 for x in c.get("recipeInstructions") or []
+                                                           if isinstance(x, dict) and x.get("annotations")),
+                                "keys": sorted(c)}
+        finally:
+            s, _ = await web.request("delete", web.recipes_path(rid))
+            out["test recipe removed"] = s in OK
+    return out
+
+
+async def run_mine_probe(settings: Settings) -> dict:
+    """Ninth round (read only): how do recipes made on the website differ from ours?"""
+    from .web_session import OK, CookidooWeb, new_session
+    from cookidoo_api.const import CUSTOM_RECIPES_PATH_ACCEPT
+
+    loc = await _localization(settings)
+    out: dict = {"site": loc.url, "language": loc.language}
+    async with new_session() as session:
+        web = CookidooWeb(session, loc.url, loc.language)
+        await web.login(settings.cookidoo_email, settings.cookidoo_password)
+        headers = {"Accept": CUSTOM_RECIPES_PATH_ACCEPT, "X-Requested-With": "xmlhttprequest"}
+        async with session.get(web.base + web.recipes_path(), headers=headers) as r:
+            listing = await r.json(content_type=None) if r.status == 200 else None
+            out["list status"] = r.status
+        items = (listing or {}).get("items") or []
+        out["recipe count"] = len(items)
+
+        def shape(rec: dict) -> dict:
+            c = rec.get("recipeContent") or {}
+            return {"status": rec.get("status"), "workStatus": rec.get("workStatus"),
+                    "top keys": sorted(rec), "content keys": sorted(c),
+                    "ingredients": len(c.get("recipeIngredient") or []),
+                    "steps": len(c.get("recipeInstructions") or []),
+                    "createdAt": rec.get("createdAt"), "modifiedAt": rec.get("modifiedAt"),
+                    "language": c.get("inLanguage") or rec.get("locale") or rec.get("language")}
+
+        out["recipes"] = [shape(x) for x in items[:15]]
+        status, body = await web.request("post", web.recipes_path(), {"recipeName": "Probe (safe to delete)"})
+        if status in OK and isinstance(body, dict):
+            rid = body["recipeId"]
+            try:
+                s, got = await web.request("get", web.recipes_path(rid))
+                out["new probe recipe"] = shape(got) if isinstance(got, dict) else str(got)[:200]
+                if isinstance(got, dict):
+                    out["new probe raw (no ids)"] = {k: v for k, v in got.items() if k not in ("recipeId", "authorId")}
+            finally:
+                s, _ = await web.request("delete", web.recipes_path(rid))
+                out["test recipe removed"] = s in OK
+    return out
