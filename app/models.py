@@ -54,7 +54,10 @@ class Step(BaseModel):
 class Recipe(BaseModel):
     name: str
     servings: int = Field(description="How many portions or pieces the recipe makes.")
-    yield_unit: str = Field(description='Unit for servings, e.g. "portions", "pieces", "loaf".')
+    yield_unit: str = Field(
+        description='Singular unit for servings, as Cookidoo uses it: "portion" in most cases, '
+        '"serving" if the source says servings.'
+    )
     prep_time_minutes: int = Field(description="Hands-on (active) time in minutes.")
     total_time_minutes: int = Field(
         description="Total time in minutes including cooking, baking and resting."

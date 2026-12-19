@@ -162,7 +162,7 @@
     <input type="text" id="r-name">
     <div class="row">
       <div><label for="r-servings">Makes</label><input type="number" id="r-servings" min="1"></div>
-      <div><label for="r-unit">Unit</label><input type="text" id="r-unit" placeholder="portions"></div>
+      <div><label for="r-unit">Unit</label><input type="text" id="r-unit" placeholder="portion"></div>
       <div><label for="r-prep">Prep (min)</label><input type="number" id="r-prep" min="0"></div>
       <div><label for="r-total">Total (min)</label><input type="number" id="r-total" min="0"></div>
     </div>
@@ -435,7 +435,8 @@ $("save-btn").onclick = async () => {
     const saved = await api("/api/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(recipe) });
     $("save-ok").innerHTML = `Saved “${escapeHtml(saved.name)}” to your Created Recipes. ` +
       (saved.url ? `<a href="${escapeHtml(saved.url)}" target="_blank" rel="noopener">Open in Cookidoo</a>. ` : "") +
-      "It will appear on your Thermomix after the next sync.";
+      "It will appear on your Thermomix after the next sync." +
+      (saved.warning ? ` Note: ${escapeHtml(saved.warning)}` : "");
     show($("save-ok"));
   } catch (err) { setError($("save-error"), err.message); }
   finally { $("save-btn").disabled = false; show($("save-progress"), false); }

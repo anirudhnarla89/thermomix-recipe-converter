@@ -190,4 +190,4 @@ async def save(recipe: Recipe) -> dict:
         saved = await save_recipe(recipe, await current_settings())
     except SaveError as e:
         raise HTTPException(502, str(e)) from e
-    return {"id": saved.id, "name": saved.name, "url": saved.url}
+    return {"id": saved.id, "name": saved.name, "url": saved.url, "warning": saved.warning}

@@ -61,6 +61,7 @@ def test_render_step_marker_and_append():
 def test_cookidoo_payload_builds_with_settings():
     payload = to_cookidoo(SAMPLE, "TM6")
     assert payload.tools == ["TM6"] and payload.total_time == 2100 and payload.active_time == 600
+    assert payload.unit_text == "portion"  # "portions" normalised to Cookidoo's unit
     assert payload.instructions[-1] == "Serve hot."
     # Run the library's own payload builder: it checks every settings text is in its step.
     built = Cookidoo._build_custom_recipe_payload(
@@ -72,7 +73,7 @@ def test_cookidoo_payload_builds_with_settings():
     steps = built["instructions"]
     tts = steps[2]["annotations"][0]
     assert tts["type"] == "TTS"
-    assert tts["data"] == {"time": 1200, "temperature": {"value": "100", "unit": "C"}, "speed": "1", "direction": "CCW"}
+    assert tts["data"] == {"time": 1200, "temperature": {"value": 100, "unit": "C"}, "speed": "1", "direction": "CCW"}
     text = steps[2]["text"]
     pos = tts["position"]
     assert text[pos["offset"]: pos["offset"] + pos["length"]] == "20 min/100°C/reverse/speed 1"
@@ -196,3 +197,76 @@ def test_settings_page(client, monkeypatch):
 
 def test_settings_hidden_without_store(client):
     assert client.get("/api/status").json()["settings_editable"] is False
+
+
+# ---------- saving: retries and error reporting ----------
+
+import logging
+
+from cookidoo_api import CookidooAuthException, CookidooRequestException
+
+from app import cookidoo_service as cs
+
+
+class FakeCookidoo:
+    def __init__(self, refuse):
+        self.refuse = refuse  # how many fills Cookidoo refuses
+        self.calls = []
+
+    async def create_custom_recipe(self, recipe):
+        self.calls.append(("create", recipe))
+        if self.refuse > 0:
+            self.refuse -= 1
+            logging.getLogger("cookidoo_api.cookidoo").debug(
+                "Response from %s [%s]: %s", "https://cookidoo.co.uk/created-recipes/en-GB/STUB", 400, '{"error":"bad unit"}')
+            e = CookidooRequestException("Update custom recipe failed due to request exception.")
+            e.add_note("Orphaned custom recipe stub id: STUB")
+            raise e
+        return cs.SavedRecipe("NEW", recipe.name, "u")
+
+    async def update_custom_recipe(self, rid, recipe):
+        self.calls.append(("update", rid, recipe))
+        if self.refuse > 0:
+            self.refuse -= 1
+            raise CookidooRequestException("Update custom recipe failed due to request exception.")
+        return cs.SavedRecipe(rid, recipe.name, "u")
+
+    async def remove_custom_recipe(self, rid):
+        self.calls.append(("remove", rid))
+
+
+def odd_unit_recipe():
+    return SAMPLE.model_copy(update={"yield_unit": "cookies"})
+
+
+@pytest.mark.anyio
+async def test_save_first_try():
+    fake = FakeCookidoo(refuse=0)
+    created, note = await cs._create_with_fallbacks(fake, cs.save_attempts(SAMPLE, "TM6"))
+    assert created.id == "NEW" and note == "" and len(fake.calls) == 1
+
+
+@pytest.mark.anyio
+async def test_save_falls_back_and_reuses_stub():
+    fake = FakeCookidoo(refuse=2)  # refuses the full recipe and the "portion" unit version
+    created, note = await cs._create_with_fallbacks(fake, cs.save_attempts(odd_unit_recipe(), "TM6"))
+    assert created.id == "STUB" and "saved as text" in note
+    last = fake.calls[-1][2]
+    assert last.unit_text == "portion" and all(isinstance(i, str) for i in last.instructions)
+    assert "20 min/100°C/reverse/speed 1" in last.instructions[2]
+    assert [c[0] for c in fake.calls] == ["create", "update", "update"]
+
+
+@pytest.mark.anyio
+async def test_save_gives_up_removes_stub_and_reports_reason():
+    fake = FakeCookidoo(refuse=9)
+    with pytest.raises(CookidooRequestException):
+        await cs._create_with_fallbacks(fake, cs.save_attempts(odd_unit_recipe(), "TM6"))
+    assert fake.calls[-1] == ("remove", "STUB")
+    assert cs._RecipeErrorCapture.last_error == '400: {"error":"bad unit"}'
+
+
+def test_capture_ignores_login_requests():
+    cs._RecipeErrorCapture.last_error = ""
+    logging.getLogger("cookidoo_api.cookidoo").debug("Response from %s [%s]: %s", "https://ciam.example/token", 400, "access_token=secret")
+    assert cs._RecipeErrorCapture.last_error == ""
